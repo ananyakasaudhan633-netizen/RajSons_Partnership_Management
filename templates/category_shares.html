@@ -1,0 +1,50 @@
+
+{% extends "base.html" %}
+
+{% block title %}Profit Sharing | Raj & Sons{% endblock %}
+{% block heading %}Category Profit Sharing{% endblock %}
+
+{% block content %}
+
+<div class="page-heading">
+    <h2>Profit Sharing: {{ category[1] }}</h2>
+    <p>Configure the profit-sharing percentage for each partner.</p>
+</div>
+
+<div class="panel">
+    <h3>Partner Share Configuration</h3>
+    <p>Total percentage must equal 100% before saving.</p>
+
+    <form method="POST">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+        {% for partner in partners %}
+        <div class="form-grid">
+            <div>
+                <label>{{ partner[1] }}</label>
+                <input
+                    type="number"
+                    name="share"
+                    min="0"
+                    max="100"
+                    step="0.01"
+                    value="{{ saved.get(partner[0], 0) }}"
+                    required
+                >
+            </div>
+        </div>
+        {% else %}
+        <p>No partners found. Please add partners first.</p>
+        {% endfor %}
+
+        {% if partners %}
+        <button type="submit">Save Profit Sharing</button>
+        {% endif %}
+    </form>
+</div>
+
+<a href="{{ url_for('categories') }}" class="btn btn-secondary">
+    Back to Categories
+</a>
+
+{% endblock %}

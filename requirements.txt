@@ -7,3 +7,4 @@ openpyxl
 pypdf
 reportlab
 python-dotenv
+gunicorn

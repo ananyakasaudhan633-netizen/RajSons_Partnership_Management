@@ -1,0 +1,82 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Edit Invoice | Raj & Sons</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background: #f4f5f9;
+            padding: 30px;
+            color: #252b3b;
+        }
+        .container {
+            max-width: 650px;
+            margin: auto;
+        }
+        .panel {
+            background: white;
+            padding: 28px;
+            border-radius: 12px;
+            box-shadow: 0 3px 12px #00000010;
+        }
+        h1 { color: #18233d; }
+        label {
+            display: block;
+            margin-top: 18px;
+            font-weight: bold;
+        }
+        input {
+            width: 100%;
+            box-sizing: border-box;
+            padding: 12px;
+            margin-top: 8px;
+            border: 1px solid #d5d9e2;
+            border-radius: 7px;
+        }
+        button {
+            margin-top: 25px;
+            padding: 12px 22px;
+            background: #198754;
+            color: white;
+            border: 0;
+            border-radius: 7px;
+            cursor: pointer;
+        }
+        a {
+            display: inline-block;
+            margin-top: 20px;
+            color: #3157a4;
+            text-decoration: none;
+        }
+    </style>
+</head>
+<body>
+<div class="container">
+    <div class="panel">
+        <h1>Edit Invoice</h1>
+
+        <form method="POST">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <label>Invoice Number</label>
+            <input type="text" name="invoice_number"
+                   value="{{ invoice[1] or '' }}">
+
+            <label>Invoice Date</label>
+            <input type="date" name="invoice_date"
+                   value="{{ invoice[2] }}">
+
+            <label>Party Name</label>
+            <input type="text" name="party_name"
+                   value="{{ invoice[3] or '' }}">
+
+            <button type="submit">Save Changes</button>
+        </form>
+
+        <a href="/invoice/{{ invoice[0] }}">← Back to Invoice</a>
+    </div>
+</div>
+</body>
+</html>

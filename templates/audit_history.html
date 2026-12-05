@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Audit History</title>
+    <style>
+        body {
+            font-family: Arial;
+            padding: 25px;
+            background: #f4f4f4;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            background: white;
+        }
+        th, td {
+            padding: 12px;
+            border: 1px solid #ddd;
+            text-align: left;
+        }
+        th {
+            background: #222;
+            color: white;
+        }
+        pre {
+            white-space: pre-wrap;
+            word-break: break-word;
+        }
+    </style>
+</head>
+<body>
+
+<h2>Partner Audit History</h2>
+
+<table>
+    <tr>
+        <th>ID</th>
+        <th>Entity</th>
+        <th>Entity ID</th>
+        <th>Action</th>
+        <th>Old Data</th>
+        <th>New Data</th>
+        <th>Reason</th>
+        <th>Performed By</th>
+        <th>Date & Time</th>
+    </tr>
+
+    {% for log in logs %}
+    <tr>
+        <td>{{ log[0] }}</td>
+        <td>{{ log[1] }}</td>
+        <td>{{ log[2] }}</td>
+        <td>{{ log[3] }}</td>
+        <td><pre>{{ log[4] | tojson(indent=2) }}</pre></td>
+        <td><pre>{{ log[5] | tojson(indent=2) }}</pre></td>
+        <td>{{ log[6] }}</td>
+        <td>{{ log[7] }}</td>
+        <td>{{ log[8] }}</td>
+    </tr>
+    {% endfor %}
+
+</table>
+
+</body>
+</html>

@@ -1,0 +1,85 @@
+
+{% extends "base.html" %}
+
+{% block title %}Categories | Raj & Sons{% endblock %}
+{% block heading %}Category Management{% endblock %}
+
+{% block content %}
+
+<div class="page-heading">
+    <h2>Business Categories</h2>
+    <p>Organize products and manage category-wise business performance.</p>
+</div>
+
+<div class="panel">
+    <h3>+ Add New Category</h3>
+    <p>Create a category for your business products.</p>
+
+    <form method="POST" action="/categories/add">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="form-grid">
+            <div>
+                <label>Category Name *</label>
+                <input
+                    type="text"
+                    name="name"
+                    placeholder="e.g. Wall Clock"
+                    required
+                >
+            </div>
+
+            <div>
+                <label>Category Description</label>
+                <input
+                    type="text"
+                    name="description"
+                    placeholder="Enter category description"
+                >
+            </div>
+        </div>
+
+        <button type="submit">+ Add Category</button>
+    </form>
+</div>
+
+<div class="panel">
+    <h3>All Business Categories</h3>
+    <p>List of categories registered in Raj & Sons.</p>
+
+    <div class="table-responsive">
+        <table>
+            <thead>
+                <tr>
+                    <th>Category ID</th>
+                    <th>Category Name</th>
+                    <th>Description</th>
+                    <th>Profit Sharing</th>
+                </tr>
+            </thead>
+
+            <tbody>
+                {% for category in categories %}
+                <tr>
+                    <td>{{ category[0] }}</td>
+                    <td><strong>{{ category[1] }}</strong></td>
+                    <td>{{ category[2] or '-' }}</td>
+                    <td>
+                        <a href="/categories/shares/{{ category[0] }}"
+                           class="btn btn-secondary">
+                            Manage Partners
+                        </a>
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="4" style="text-align:center;">
+                        No categories found. Add your first category above.
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+{% endblock %}

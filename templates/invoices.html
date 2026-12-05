@@ -1,0 +1,127 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Invoices | Raj & Sons</title>
+
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background: #f4f5f9;
+            padding: 30px;
+            color: #252b3b;
+        }
+        .container { max-width: 1200px; margin: auto; }
+        .panel {
+            background: white;
+            padding: 25px;
+            border-radius: 12px;
+            box-shadow: 0 3px 12px #00000010;
+            overflow-x: auto;
+        }
+        h1 { color: #18233d; }
+        table { width: 100%; border-collapse: collapse; }
+        th, td {
+            padding: 14px;
+            text-align: left;
+            border-bottom: 1px solid #e5e7eb;
+        }
+        th { background: #f0f2f7; }
+        .type { font-weight: bold; }
+        .purchase { color: #198754; }
+        .sale { color: #3157a4; }
+        a { color: #3157a4; text-decoration: none; }
+        .back { display: inline-block; margin-top: 20px; }
+    </style>
+</head>
+
+<body>
+<div class="container">
+    <h1>Invoice Management</h1>
+    <p>View all purchase and sales invoices.</p>
+
+    <div class="panel">
+        <div style="display:flex; gap:12px; flex-wrap:wrap; margin-bottom:20px;">
+
+    <input
+        type="text"
+        id="invoiceSearch"
+        placeholder="Search invoice number or party name..."
+        onkeyup="filterInvoices()"
+        style="padding:12px; flex:1; min-width:220px; border:1px solid #ddd; border-radius:8px;"
+    >
+
+    <select
+        id="invoiceType"
+        onchange="filterInvoices()"
+        style="padding:12px; border:1px solid #ddd; border-radius:8px;"
+    >
+        <option value="">All Transactions</option>
+        <option value="PURCHASE">Purchase</option>
+        <option value="SALE">Sale</option>
+    </select>
+
+</div>
+        <table>
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Invoice Number</th>
+                    <th>Type</th>
+                    <th>Date</th>
+                    <th>Party Name</th>
+                    <th>Total Amount</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+
+            <tbody>
+                {% for row in invoices %}
+                <tr>
+                    <td>{{ row[0] }}</td>
+                    <td>{{ row[1] or '-' }}</td>
+                    <td class="type {% if row[2] == 'PURCHASE' %}purchase{% else %}sale{% endif %}">
+                        {{ row[2] }}
+                    </td>
+                    <td>{{ row[3] }}</td>
+                    <td>{{ row[4] or '-' }}</td>
+                    <td>₹ {{ "%.2f"|format(row[5]|float) }}</td>
+                    <td>
+    <a href="/invoice/{{ row[0] }}">View Details</a>
+</td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="6">No invoices available yet.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    <a href="/dashboard" class="back">← Back to Dashboard</a>
+</div>
+<script>
+function filterInvoices() {
+    const search = document.getElementById("invoiceSearch").value.toLowerCase();
+    const type = document.getElementById("invoiceType").value;
+    const rows = document.querySelectorAll("tbody tr");
+
+    rows.forEach(row => {
+        const text = row.innerText.toLowerCase();
+        const invoiceType = row.cells.length > 2
+            ? row.cells[2].innerText.trim()
+            : "";
+
+        row.style.display =
+            text.includes(search) &&
+            (type === "" || invoiceType === type)
+                ? ""
+                : "none";
+    });
+}
+</script>
+</body>
+</html>

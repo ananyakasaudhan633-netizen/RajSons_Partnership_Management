@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Expenses Management</title>
+    <style>
+        body {
+            font-family: Arial;
+            background: #f5f5f5;
+            padding: 25px;
+        }
+
+        .container {
+            background: white;
+            padding: 25px;
+            border-radius: 10px;
+        }
+
+        input, select, button {
+            padding: 10px;
+            margin: 7px;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 25px;
+            background: white;
+        }
+
+        th, td {
+            padding: 12px;
+            border: 1px solid #ddd;
+            text-align: left;
+        }
+
+        th {
+            background: #222;
+            color: white;
+        }
+
+        button {
+            background: #198754;
+            color: white;
+            border: none;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+
+    <h2>Expenses Management</h2>
+
+    <a href="/dashboard">Back to Dashboard</a>
+
+    <h3>Add New Expense</h3>
+
+    <form method="POST">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+        <select name="category_id" required>
+            <option value="">Select Category</option>
+
+            {% for category in categories %}
+            <option value="{{ category[0] }}">
+                {{ category[1] }}
+            </option>
+            {% endfor %}
+        </select>
+
+        <input type="text"
+               name="description"
+               placeholder="Expense Description"
+               required>
+
+        <input type="number"
+               name="amount"
+               placeholder="Amount"
+               step="0.01"
+               min="0.01"
+               required>
+
+        <input type="date"
+               name="expense_date"
+               required>
+
+        <button type="submit">Save Expense</button>
+
+    </form>
+
+    <h3>All Expenses</h3>
+
+    <table>
+        <tr>
+            <th>ID</th>
+            <th>Category</th>
+            <th>Description</th>
+            <th>Amount</th>
+            <th>Date</th>
+        </tr>
+
+        {% for expense in expenses %}
+        <tr>
+            <td>{{ expense[0] }}</td>
+            <td>{{ expense[1] or 'Uncategorized' }}</td>
+            <td>{{ expense[2] }}</td>
+            <td>₹{{ expense[3] }}</td>
+            <td>{{ expense[4] }}</td>
+        </tr>
+        {% endfor %}
+    </table>
+
+</div>
+
+</body>
+</html>

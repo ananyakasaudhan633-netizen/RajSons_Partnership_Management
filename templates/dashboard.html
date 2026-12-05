@@ -1,0 +1,118 @@
+
+{% extends "base.html" %}
+
+{% block title %}Dashboard | Raj & Sons{% endblock %}
+{% block heading %}Business Dashboard{% endblock %}
+
+{% block content %}
+
+<div class="page-heading">
+    <h2>Welcome to Raj & Sons</h2>
+    <p>Complete overview of your partnership business.</p>
+</div>
+
+<div class="cards">
+    <div class="panel">
+        <p>Total Investment</p>
+        <h2>₹ {{ total_investment }}</h2>
+    </div>
+
+    <div class="panel">
+        <p>Total Sales</p>
+        <h2>₹ {{ total_sales }}</h2>
+    </div>
+
+    <div class="panel">
+        <p>Total Expenses</p>
+        <h2>₹ {{ total_expenses }}</h2>
+    </div>
+
+    <div class="panel">
+        <p>Net Profit / Loss (Estimated)</p>
+        <h2>₹ {{ net_profit }}</h2>
+    </div>
+
+    <div class="panel">
+        <p>Total Products</p>
+        <h2>{{ total_products }}</h2>
+    </div>
+
+    <div class="panel">
+        <p>Remaining Stock</p>
+        <h2>{{ remaining_stock }}</h2>
+    </div>
+</div>
+
+<div class="panel">
+    <h3>Category-wise Business Performance</h3>
+
+    <div class="table-responsive">
+        <table>
+            <thead>
+                <tr>
+                    <th>Category</th>
+                    <th>Purchase</th>
+                    <th>Sales</th>
+                    <th>Sold Qty</th>
+                    <th>Remaining Stock</th>
+                    <th>Expenses</th>
+                    <th>Profit / Loss</th>
+                </tr>
+            </thead>
+
+            <tbody>
+                {% for row in category_performance %}
+                <tr>
+                    <td>{{ row[0] }}</td>
+                    <td>₹ {{ "%.2f"|format(row[1]) }}</td>
+                    <td>₹ {{ "%.2f"|format(row[2]) }}</td>
+                    <td>{{ row[3] }}</td>
+                    <td>{{ row[4] }}</td>
+                    <td>₹ {{ "%.2f"|format(row[5]) }}</td>
+                    <td>₹ {{ "%.2f"|format(row[7]) }}</td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="7">No category data available.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="panel">
+    <h3>Partner-wise Profit Sharing</h3>
+
+    <div class="table-responsive">
+        <table>
+            <thead>
+                <tr>
+                    <th>Partner</th>
+                    <th>Category</th>
+                    <th>Category Profit</th>
+                    <th>Share %</th>
+                    <th>Partner Profit</th>
+                </tr>
+            </thead>
+
+            <tbody>
+                {% for row in partner_profit_sharing %}
+                <tr>
+                    <td>{{ row[0] }}</td>
+                    <td>{{ row[1] }}</td>
+                    <td>₹ {{ "%.2f"|format(row[2]) }}</td>
+                    <td>{{ "%.2f"|format(row[3]) }}%</td>
+                    <td>₹ {{ "%.2f"|format(row[4]) }}</td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="5">No profit-sharing data available.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+{% endblock %}

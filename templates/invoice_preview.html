@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Invoice Preview</title>
+</head>
+<body>
+
+<h2>Invoice Preview</h2>
+
+<p>File: {{ filename }}</p>
+
+<table border="1" cellpadding="8">
+    <tr>
+        {% for column in columns %}
+            <th>{{ column }}</th>
+        {% endfor %}
+    </tr>
+
+    {% for record in records %}
+    <tr>
+        {% for column in columns %}
+            <td>{{ record[column] }}</td>
+        {% endfor %}
+    </tr>
+    {% endfor %}
+</table>
+<form method="POST" action="/save-document">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="filename" value="{{ filename }}">
+    <button type="submit">Confirm & Save Document</button>
+</form>
+<p>Total Rows: {{ records|length }}</p>
+
+</body>
+</html>

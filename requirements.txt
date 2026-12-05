@@ -8,3 +8,4 @@ pypdf
 reportlab
 python-dotenv
 gunicorn
+Flask-WTF

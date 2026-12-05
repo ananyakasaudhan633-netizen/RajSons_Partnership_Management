@@ -1368,6 +1368,7 @@ def edit_invoice(invoice_id):
 
     return render_template("edit_invoice.html", invoice=invoice)
 
+
 @app.route("/login", methods=["GET", "POST"])
 def login():
     if request.method == "POST":
@@ -1383,7 +1384,6 @@ def login():
             and username == admin_username
             and check_password_hash(password_hash, password)
         ):
-            session.clear()
             session["admin_logged_in"] = True
             session["admin_username"] = username
             return redirect(url_for("dashboard"))
@@ -1394,12 +1394,12 @@ def login():
         )
 
     return render_template("login.html")
-
-
 @app.route("/logout", methods=["POST"])
 @login_required
 def logout():
     session.clear()
     return redirect(url_for("login"))
+
+
 if __name__ == "__main__":
     app.run(debug=True)

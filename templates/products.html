@@ -1,6 +1,5 @@
 
 {% extends "base.html" %}
-
 {% block title %}Products & Stock | Raj & Sons{% endblock %}
 {% block heading %}Products & Inventory{% endblock %}
 
@@ -8,28 +7,27 @@
 
 <div class="page-heading">
     <h2>Products & Stock Management</h2>
-    <p>Manage product details, purchase prices, selling prices and available stock.</p>
+    <p>Manage product details, pricing, images and available stock.</p>
 </div>
 
 <div class="panel">
     <h3>+ Add New Product</h3>
-    <p>Enter product information to add it to your inventory.</p>
+    <p>Enter complete product information.</p>
 
     <form method="POST">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <div class="form-grid">
 
+        <h4>Basic Information</h4>
+        <div class="form-grid">
             <div>
                 <label>Product Name *</label>
-                <input name="product_name"
-                       placeholder="Enter product name"
-                       required>
+                <input name="product_name" required minlength="2"
+                       maxlength="160" placeholder="Product name">
             </div>
 
             <div>
-                <label>Item Code</label>
-                <input name="item_code"
-                       placeholder="Enter item code">
+                <label>Item Code / SKU</label>
+                <input name="item_code" placeholder="Example: A111">
             </div>
 
             <div>
@@ -37,43 +35,128 @@
                 <select name="category_id" required>
                     <option value="">Select Category</option>
                     {% for category in categories %}
-                    <option value="{{ category[0] }}">
-                        {{ category[1] }}
-                    </option>
+                    <option value="{{ category[0] }}">{{ category[1] }}</option>
                     {% endfor %}
                 </select>
             </div>
 
             <div>
+                <label>Size / Dimensions</label>
+                <input name="size_dimensions" placeholder="Example: 12 x 15 inch">
+            </div>
+        </div>
+
+        <h4>Product Description</h4>
+        <div class="form-grid">
+            <div>
+                <label>Short Description</label>
+                <textarea name="short_description"
+                          placeholder="Short product summary"></textarea>
+            </div>
+
+            <div>
+                <label>Full Description</label>
+                <textarea name="full_description"
+                          placeholder="Complete product specifications"></textarea>
+            </div>
+        </div>
+
+        <h4>Pricing & Stock</h4>
+        <div class="form-grid">
+            <div>
                 <label>Purchase Price (₹) *</label>
-                <input type="number"
-                       step="0.01"
-                       min="0"
-                       name="purchase_price"
-                       placeholder="Enter purchase price"
-                       required>
+                <input type="number" step="0.01" min="0"
+                       name="purchase_price" required>
             </div>
 
             <div>
                 <label>Selling Price (₹) *</label>
-                <input type="number"
-                       step="0.01"
-                       min="0"
-                       name="selling_price"
-                       placeholder="Enter selling price"
-                       required>
+                <input type="number" step="0.01" min="0"
+                       name="selling_price" required>
             </div>
 
             <div>
-                <label>Opening Stock *</label>
-                <input type="number"
-                       step="0.01"
-                       min="0"
-                       name="current_stock"
-                       placeholder="Enter opening stock"
-                       required>
+                <label>MRP (₹)</label>
+                <input type="number" step="0.01" min="0" name="mrp">
             </div>
 
+            <div>
+                <label>Wholesale Price (₹)</label>
+                <input type="number" step="0.01" min="0"
+                       name="wholesale_price">
+            </div>
+
+            <div>
+                <label>Price Tiers</label>
+                <input name="price_tiers"
+                       placeholder="10:420|20:400">
+            </div>
+
+            <div>
+                <label>Minimum Order Quantity</label>
+                <input type="number" step="0.001" min="0.001"
+                       name="min_order_quantity" value="1">
+            </div>
+
+            <div>
+                <label>Available Stock *</label>
+                <input type="number" step="0.001" min="0"
+                       name="current_stock" required>
+            </div>
+        </div>
+
+        <h4>Product Images</h4>
+        <div class="form-grid">
+            <div>
+                <label>Thumbnail Image Filename</label>
+                <input name="thumbnail_image" placeholder="A111.jpg">
+            </div>
+
+            <div>
+                <label>Gallery Image Filenames</label>
+                <textarea name="gallery_images"
+                          placeholder="A111_1.jpg, A111_2.jpg"></textarea>
+            </div>
+        </div>
+
+        <h4>Product Visibility & Status</h4>
+        <div class="form-grid">
+            <div>
+                <label>Status</label>
+                <select name="status">
+                    <option value="published">Published</option>
+                    <option value="draft">Draft</option>
+                    <option value="archived">Archived</option>
+                </select>
+            </div>
+
+            <div>
+                <label>
+                    <input type="checkbox" name="in_stock" value="true" checked>
+                    In Stock
+                </label>
+            </div>
+
+            <div>
+                <label>
+                    <input type="checkbox" name="featured" value="true">
+                    Featured Product
+                </label>
+            </div>
+
+            <div>
+                <label>
+                    <input type="checkbox" name="is_new" value="true">
+                    New Arrival
+                </label>
+            </div>
+
+            <div>
+                <label>
+                    <input type="checkbox" name="is_active" value="true" checked>
+                    Enabled / Active
+                </label>
+            </div>
         </div>
 
         <button type="submit">Save Product</button>
@@ -82,6 +165,44 @@
 
 <div class="panel">
     <h3>All Products & Inventory</h3>
+
+    <p>
+        <a href="{{ url_for('export_products') }}">
+            Export Products to Excel
+        </a>
+        <a href="{{ url_for('import_products') }}">
+    Import Products from Excel
+</a>
+    </p>
+    
+
+    <form method="GET" action="{{ url_for('products') }}">
+        <input type="hidden" name="filter" value="{{ product_filter }}">
+
+        <input type="text" name="q" value="{{ search_query }}"
+               placeholder="Search by Product Name or SKU">
+
+        <button type="submit">Search</button>
+
+        <a href="{{ url_for('products', filter=product_filter) }}">
+            Clear
+        </a>
+    </form>
+
+    <div class="filter-buttons">
+        <a href="{{ url_for('products', filter='active') }}">
+            Active Products
+        </a>
+
+        <a href="{{ url_for('products', filter='archived') }}">
+            Archived Products
+        </a>
+
+        <a href="{{ url_for('products', filter='all') }}">
+            All Products
+        </a>
+    </div>
+
     <p>Complete list of products registered in your business.</p>
 
     <div class="table-responsive">
@@ -95,20 +216,48 @@
                     <th>Purchase Price</th>
                     <th>Selling Price</th>
                     <th>Available Stock</th>
+                    <th>Status</th>
+                    <th>Actions</th>
                 </tr>
             </thead>
 
             <tbody>
                 {% for p in products %}
                 <tr>
-                    {% for value in p %}
-                    <td>{{ value if value is not none else '-' }}</td>
-                    {% endfor %}
-                </tr>
-                {% else %}
-                <tr>
-                    <td colspan="7" style="text-align:center;">
-                        No products available. Add your first product above.
+                    <td>{{ p[0] }}</td>
+                    <td>{{ p[1] }}</td>
+                    <td>{{ p[2] or '-' }}</td>
+                    <td>{{ p[3] or '-' }}</td>
+                    <td>₹{{ p[4] }}</td>
+                    <td>₹{{ p[5] }}</td>
+                    <td>{{ p[6] }}</td>
+                    <td>{{ p[7] }}</td>
+
+                    <td>
+                        <a href="{{ url_for('edit_product', product_id=p[0]) }}">
+                            Edit
+                        </a>
+
+                        {% if p[8] %}
+                        <form method="POST"
+                              action="{{ url_for('archive_product', product_id=p[0]) }}"
+                              onsubmit="return confirm('Archive this product?');">
+
+                            <input type="hidden" name="csrf_token"
+                                   value="{{ csrf_token() }}">
+
+                            <button type="submit">Archive</button>
+                        </form>
+                        {% else %}
+                        <form method="POST"
+                              action="{{ url_for('restore_product', product_id=p[0]) }}">
+
+                            <input type="hidden" name="csrf_token"
+                                   value="{{ csrf_token() }}">
+
+                            <button type="submit">Restore</button>
+                        </form>
+                        {% endif %}
                     </td>
                 </tr>
                 {% endfor %}

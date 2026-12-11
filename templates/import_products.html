@@ -1,0 +1,110 @@
+
+{% extends "base.html" %}
+
+{% block title %}Import Products | Raj & Sons{% endblock %}
+{% block heading %}Import Products{% endblock %}
+
+{% block content %}
+
+<div class="page-heading">
+    <h2>Import Products from Excel</h2>
+    <p>Upload and review your product data before importing.</p>
+</div>
+
+{% if import_complete %}
+<div class="panel">
+    <h3>Import Completed Successfully</h3>
+
+    <p>
+        <strong>Imported Products:</strong>
+        {{ imported_count }}
+    </p>
+
+    <p>
+        <strong>Skipped Products:</strong>
+        {{ skipped_count }}
+    </p>
+
+    <a href="{{ url_for('products') }}">Go to Products</a>
+</div>
+{% else %}
+
+<div class="panel">
+    <h3>Upload Excel File</h3>
+
+    <form method="POST" enctype="multipart/form-data">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="preview">
+
+        <label>Select Excel File (.xlsx)</label>
+        <input type="file" name="excel_file" accept=".xlsx" required>
+
+        <button type="submit">Upload & Preview</button>
+    </form>
+</div>
+
+{% if preview %}
+<div class="panel">
+    <h3>Excel Preview</h3>
+
+    <p><strong>File:</strong> {{ filename }}</p>
+    <p><strong>Total Records:</strong> {{ preview_rows|length }}</p>
+    <p><strong>Valid Records:</strong> {{ valid_count }}</p>
+    <p><strong>Invalid Records:</strong> {{ invalid_count }}</p>
+
+    <div style="overflow-x:auto;">
+        <table>
+            <thead>
+                <tr>
+                    <th>Excel Row</th>
+                    <th>SKU</th>
+                    <th>Product Name</th>
+                    <th>Category</th>
+                    <th>Status</th>
+                    <th>Errors</th>
+                </tr>
+            </thead>
+
+            <tbody>
+                {% for row in preview_rows %}
+                <tr>
+                    <td>{{ row.excel_row }}</td>
+                    <td>{{ row.sku }}</td>
+                    <td>{{ row.name }}</td>
+                    <td>{{ row.category }}</td>
+                    <td>{{ row.status }}</td>
+                    <td>
+                        {% for error in row.errors %}
+                            <div>{{ error }}</div>
+                        {% endfor %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    {% if valid_count > 0 %}
+    <form method="POST"
+          onsubmit="return confirm('Import all valid products? Existing products will not be overwritten.');">
+
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="confirm">
+        <input type="hidden" name="token"
+               value="{{ session.get('product_import_token', '') }}">
+
+        <button type="submit">Confirm Import ({{ valid_count }})</button>
+    </form>
+    {% else %}
+    <p>No valid products available to import. Please correct the Excel file.</p>
+    {% endif %}
+</div>
+{% endif %}
+
+{% endif %}
+
+<p>
+    <a href="{{ url_for('products') }}">Back to Products</a>
+</p>
+
+{% endblock %}

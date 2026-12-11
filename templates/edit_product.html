@@ -1,0 +1,80 @@
+ {% extends "base.html" %}
+{% block title %}Edit Product | Raj & Sons{% endblock %}
+{% block heading %}Edit Product{% endblock %}
+
+{% block content %}
+<div class="panel">
+    <h3>Update Product Details</h3>
+
+    <form method="POST">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+        <label>Product Name</label>
+        <input type="text" name="product_name" value="{{ product[1] or '' }}" required>
+
+        <label>Item Code / SKU</label>
+        <input type="text" name="item_code" value="{{ product[2] or '' }}">
+
+        <label>Category</label>
+        <select name="category_id" required>
+            {% for category in categories %}
+            <option value="{{ category[0] }}" {% if category[0] == product[3] %}selected{% endif %}>
+                {{ category[1] }}
+            </option>
+            {% endfor %}
+        </select>
+
+        <label>Purchase Price</label>
+        <input type="number" step="0.01" min="0" name="purchase_price" value="{{ product[4] }}" required>
+
+        <label>Selling Price</label>
+        <input type="number" step="0.01" min="0" name="selling_price" value="{{ product[5] }}" required>
+
+        <label>Current Stock (inventory transactions se change karein)</label>
+        <input type="text" value="{{ product[6] }}" readonly>
+
+        <label>Short Description</label>
+        <textarea name="short_description">{{ product[7] or '' }}</textarea>
+
+        <label>Full Description</label>
+        <textarea name="full_description">{{ product[8] or '' }}</textarea>
+
+        <label>Size / Dimensions</label>
+        <input type="text" name="size_dimensions" value="{{ product[9] or '' }}">
+
+        <label>MRP</label>
+        <input type="number" step="0.01" min="0" name="mrp" value="{{ product[10] }}" required>
+
+        <label>Wholesale Price</label>
+        <input type="number" step="0.01" min="0" name="wholesale_price" value="{{ product[11] }}" required>
+
+        <label>Price Tiers</label>
+        <textarea name="price_tiers">{{ product[12] or '' }}</textarea>
+
+        <label>Minimum Order Quantity</label>
+        <input type="number" step="0.001" min="0.001" name="min_order_quantity" value="{{ product[13] }}" required>
+
+        <label>Thumbnail Image</label>
+        <input type="text" name="thumbnail_image" value="{{ product[14] or '' }}">
+
+        <label>Gallery Images</label>
+        <textarea name="gallery_images">{{ product[15] or '' }}</textarea>
+
+        <label>Status</label>
+        <select name="status">
+            <option value="published" {% if product[16] == 'published' %}selected{% endif %}>Published</option>
+            <option value="draft" {% if product[16] == 'draft' %}selected{% endif %}>Draft</option>
+            <option value="archived" {% if product[16] == 'archived' %}selected{% endif %}>Archived</option>
+        </select>
+
+        <label><input type="checkbox" name="in_stock" value="true" {% if product[17] %}checked{% endif %}> In Stock</label>
+        <label><input type="checkbox" name="featured" value="true" {% if product[18] %}checked{% endif %}> Featured</label>
+        <label><input type="checkbox" name="is_new" value="true" {% if product[19] %}checked{% endif %}> New Product</label>
+        <label><input type="checkbox" name="is_active" value="true" {% if product[20] %}checked{% endif %}> Active</label>
+
+        <br><br>
+        <button type="submit">Save Changes</button>
+        <a href="{{ url_for('products') }}">Cancel</a>
+    </form>
+</div>
+{% endblock %}

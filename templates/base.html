@@ -240,8 +240,7 @@
             <a href="/expenses">₹ Expenses</a>
             <a href="/audit-history">◷ Audit History</a>
             <a href="/reports">Reports</a>
-            <a href="/invoices">Invoices</a>
-            <form method="POST" action="{{ url_for('logout') }}" style="margin-top:15px;">
+             <form method="POST" action="{{ url_for('logout') }}" style="margin-top:15px;">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
     <button type="submit"
@@ -251,6 +250,7 @@
         Logout
     </button>
 </form>
+
         </nav>
 
     </aside>

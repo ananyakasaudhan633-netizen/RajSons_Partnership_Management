@@ -96,26 +96,34 @@
             </tbody>
         </table>
     </div>
-<form method="POST"
-      action="/invoice/{{ invoice[0] }}/delete"
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      onsubmit="return confirm('Are you sure you want to delete this invoice?');"
-      style="margin-top:20px;">
+<div style="margin-top:20px; display:flex; gap:12px; flex-wrap:wrap;">
 
-    <button type="submit"
-            style="background:#dc3545; color:white; padding:12px 20px;
-                   border:0; border-radius:8px; cursor:pointer;">
-        Delete Invoice
-    </button>
-<a href="/invoice/{{ invoice[0] }}/edit"
-   style="display:inline-block; background:#3157a4;
-          color:white; padding:12px 20px;
-          border-radius:8px; text-decoration:none;
-          margin-top:20px;">
-    Edit Invoice
-</a>
+    <form method="POST"
+          action="/invoice/{{ invoice[0] }}/delete"
+          onsubmit="return confirm('Are you sure you want to delete this invoice?');">
 
-</form>
+        <input type="hidden"
+               name="csrf_token"
+               value="{{ csrf_token() }}">
+
+        <button type="submit"
+                style="background:#dc3545; color:white; padding:12px 20px;
+                       border:0; border-radius:8px; cursor:pointer;">
+            Delete Invoice
+        </button>
+
+    </form>
+
+    <a href="/invoice/{{ invoice[0] }}/edit"
+       style="display:inline-block; background:#3157a4;
+              color:white; padding:12px 20px;
+              border-radius:8px; text-decoration:none;">
+        Edit Invoice
+    </a>
+
+</div>
+
+<a href="/invoices" class="back">← Back to Invoices</a>
     <a href="/invoices" class="back">← Back to Invoices</a>
 
 </div>

@@ -2,6 +2,7 @@ from flask import (
     Flask, render_template, request, redirect,
     url_for, session, send_file
 )
+import uuid
 from werkzeug.security import check_password_hash
 from functools import wraps
 from openpyxl import Workbook, load_workbook
@@ -27,11 +28,10 @@ if not app.secret_key:
 app.config.update(
     SECRET_KEY=os.getenv("FLASK_SECRET_KEY"),
     SESSION_COOKIE_HTTPONLY=True,
-    SESSION_COOKIE_SECURE=True,
+    SESSION_COOKIE_SECURE=os.getenv("COOKIE_SECURE", "false").lower() == "true",
     SESSION_COOKIE_SAMESITE="Lax",
-    WTF_CSRF_TIME_LIMIT=3600
+    WTF_CSRF_TIME_LIMIT=86400
 )
-
 csrf = CSRFProtect(app)
 def login_required(view):
     @wraps(view)
@@ -671,6 +671,7 @@ def save_document():
         <a href="/dashboard">Dashboard</a>
     """
 
+
 @app.route("/products", methods=["GET", "POST"])
 @login_required
 def products():
@@ -684,54 +685,1100 @@ def products():
     ) as conn:
 
         if request.method == "POST":
+
             name = request.form.get("product_name", "").strip()
             item_code = request.form.get("item_code", "").strip()
             category_id = request.form.get("category_id")
 
             try:
-                purchase = float(request.form.get("purchase_price", 0))
-                selling = float(request.form.get("selling_price", 0))
-                stock = float(request.form.get("current_stock", 0))
+                purchase = Decimal(request.form.get("purchase_price", "0"))
+                selling = Decimal(request.form.get("selling_price", "0"))
+                stock = Decimal(request.form.get("current_stock", "0"))
+
+                # Business pricing rule: wholesale = selling price; MRP = 2x selling price.
+                mrp = selling * Decimal("2")
+                wholesale = selling
+                min_order = Decimal(
+                    request.form.get("min_order_quantity") or "1"
+                )
 
                 if not name or not category_id:
                     return "Product name and category are required", 400
 
-                if min(purchase, selling, stock) < 0:
-                    return "Values cannot be negative", 400
+                category_id = int(category_id)
 
-                conn.execute("""
-                    INSERT INTO products
-                    (product_name, item_code, category_id,
-                     purchase_price, selling_price, current_stock)
-                    VALUES (%s, %s, %s, %s, %s, %s)
+                if min(purchase, selling, stock, mrp, wholesale) < 0:
+                    return "Prices and stock cannot be negative", 400
+
+                if min_order <= 0:
+                    return "Minimum order quantity must be greater than zero", 400
+
+                if mrp < wholesale:
+                    return "MRP cannot be less than wholesale price", 400
+
+                if item_code:
+                    duplicate = conn.execute("""
+                        SELECT id FROM products
+                        WHERE item_code = %s
+                    """, (item_code,)).fetchone()
+
+                    if duplicate:
+                        return "This Item Code already exists", 409
+
+                status = request.form.get("status", "published").strip().lower()
+
+                if status not in ("published", "draft", "archived"):
+                    return "Invalid product status", 400
+
+                def read_bool(field, default):
+                    value = request.form.get(field)
+                    if value is None:
+                        return default
+                    return value.strip().lower() in ("true", "1", "yes", "on")
+
+                short_description = request.form.get(
+                    "short_description", ""
+                ).strip()
+
+                full_description = request.form.get(
+                    "full_description", ""
+                ).strip()
+
+                size_dimensions = request.form.get(
+                    "size_dimensions", ""
+                ).strip()
+
+                price_tiers = request.form.get("price_tiers", "").strip()
+                thumbnail = request.form.get("thumbnail_image", "").strip()
+                gallery = request.form.get("gallery_images", "").strip()
+
+                row = conn.execute("""
+                    INSERT INTO products (
+                        product_name,
+                        item_code,
+                        category_id,
+                        purchase_price,
+                        selling_price,
+                        current_stock,
+                        short_description,
+                        full_description,
+                        size_dimensions,
+                        mrp,
+                        wholesale_price,
+                        price_tiers,
+                        min_order_quantity,
+                        thumbnail_image,
+                        gallery_images,
+                        status,
+                        in_stock,
+                        featured,
+                        is_new,
+                        is_active
+                    )
+                    VALUES (
+                        %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                        %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
+                    )
+                    RETURNING id
                 """, (
-                    name, item_code or None, int(category_id),
-                    purchase, selling, stock
-                ))
+                    name,
+                    item_code or None,
+                    category_id,
+                    purchase,
+                    selling,
+                    stock,
+                    short_description or None,
+                    full_description or None,
+                    size_dimensions or None,
+                    mrp,
+                    wholesale,
+                    price_tiers or None,
+                    min_order,
+                    thumbnail or None,
+                    gallery or None,
+                    status,
+                    read_bool("in_stock", True),
+                    read_bool("featured", False),
+                    read_bool("is_new", False),
+                    read_bool("is_active", True)
+                )).fetchone()
 
-            except (ValueError, TypeError):
+                save_audit_log(
+                    conn,
+                    "product",
+                    row[0],
+                    "CREATE",
+                    new_data={
+                        "product_name": name,
+                        "item_code": item_code,
+                        "category_id": category_id,
+                        "purchase_price": str(purchase),
+                        "selling_price": str(selling),
+                        "mrp": str(mrp),
+                        "wholesale_price": str(wholesale),
+                        "current_stock": str(stock),
+                        "status": status
+                    },
+                    reason="New product added"
+                )
+
+            except (ValueError, TypeError, InvalidOperation):
                 return "Please enter valid product details", 400
 
             return redirect(url_for("products"))
 
-        product_rows = conn.execute("""
-            SELECT p.id, p.product_name, p.item_code,
-                   c.name, p.purchase_price, p.selling_price,
-                   p.current_stock
+        product_filter = request.args.get("filter", "active")
+        search_query = request.args.get("q", "").strip()
+
+        if product_filter not in ("active", "archived", "all"):
+            product_filter = "active"
+
+        conditions = []
+
+        if product_filter == "active":
+            conditions.append("p.is_active = TRUE")
+        elif product_filter == "archived":
+            conditions.append("p.status = 'archived'")
+
+        if search_query:
+            conditions.append(
+                "(p.product_name ILIKE %s OR p.item_code ILIKE %s)"
+            )
+
+        where_clause = (
+            "WHERE " + " AND ".join(conditions)
+            if conditions else ""
+        )
+
+        query_params = []
+        if search_query:
+            query_params = [
+                f"%{search_query}%",
+                f"%{search_query}%"
+            ]
+
+        product_rows = conn.execute(f"""
+            SELECT
+                p.id,
+                p.product_name,
+                p.item_code,
+                c.name,
+                p.purchase_price,
+                p.selling_price,
+                p.current_stock,
+                p.status,
+                p.is_active
             FROM products p
             LEFT JOIN categories c ON p.category_id = c.id
+            {where_clause}
             ORDER BY p.id DESC
-        """).fetchall()
-
+        """, query_params).fetchall()
         category_rows = conn.execute("""
-            SELECT id, name FROM categories ORDER BY name
+            SELECT id, name
+            FROM categories
+            ORDER BY name
         """).fetchall()
 
     return render_template(
         "products.html",
         products=product_rows,
-        categories=category_rows
+        categories=category_rows,
+        product_filter=product_filter,
+        search_query=search_query
     )
+
+
+@app.route("/products/import", methods=["GET", "POST"])
+@login_required
+def import_products():
+
+    import_dir = os.path.join(app.instance_path, "product_imports")
+    os.makedirs(import_dir, exist_ok=True)
+
+    def get_connection():
+        return psycopg.connect(
+            host=os.getenv("DB_HOST"),
+            port=os.getenv("DB_PORT"),
+            dbname=os.getenv("DB_NAME"),
+            user=os.getenv("DB_USER"),
+            password=os.getenv("DB_PASSWORD")
+        )
+
+    def clean_text(value):
+        if value is None:
+            return ""
+        return str(value).strip()
+
+    def parse_number(value, field, required=False, default=None):
+        if value is None or clean_text(value) == "":
+            if required:
+                raise ValueError(f"{field} is required")
+            return default
+
+        try:
+            number = Decimal(str(value).replace(",", "").strip())
+        except (InvalidOperation, ValueError):
+            raise ValueError(f"{field} must be numeric")
+
+        if not number.is_finite() or number < 0:
+            raise ValueError(f"{field} must be a valid non-negative number")
+
+        return number
+
+    def parse_bool(value, default):
+        if value is None or clean_text(value) == "":
+            return default
+
+        value = clean_text(value).lower()
+
+        if value in ("yes", "true", "1", "y"):
+            return True
+        if value in ("no", "false", "0", "n"):
+            return False
+
+        raise ValueError("Invalid boolean value")
+
+    def normalize_header(value):
+        return clean_text(value).lower().replace("_", " ").strip()
+
+    aliases = {
+    "item code / sku *": "sku",
+    "item code": "sku",
+    "sku": "sku",
+
+    "product name *": "product_name",
+    "product name": "product_name",
+
+    "category *": "category",
+    "category": "category",
+
+    "purchase price (cp) *": "purchase_price",
+    "purchase price": "purchase_price",
+
+    "short description *": "short_description",
+    "short description": "short_description",
+
+    "full description *": "full_description",
+    "full description": "full_description",
+
+    "size / dimensions": "size_dimensions",
+    "size": "size_dimensions",
+
+    "mrp (₹) *": "mrp",
+    "mrp": "mrp",
+
+    "wholesale price (₹) *": "wholesale_price",
+    "wholesale price": "wholesale_price",
+
+    "price tiers (qty:price|qty:price)": "price_tiers",
+    "price tiers": "price_tiers",
+
+    "min order quantity": "min_order_quantity",
+
+    "available stock": "current_stock",
+    "stock": "current_stock",
+
+    "thumbnail image filename *": "thumbnail_image",
+    "thumbnail image": "thumbnail_image",
+
+    "gallery image filenames (comma separated)": "gallery_images",
+    "gallery images": "gallery_images",
+
+    "status *": "status",
+    "status": "status",
+
+    "in stock (true/false)": "in_stock",
+    "featured (true/false)": "featured",
+    "is new (true/false)": "is_new",
+
+    "enabled (true/false)": "is_active",
+    "selling price": "selling_price",
+    "selling price (₹)": "selling_price",
+    "selling price (rs)": "selling_price",
+    "wholesale price (₹)": "wholesale_price",
+    "purchase price (₹)": "purchase_price",
+    "current stock": "current_stock"
+}
+
+    def read_and_validate(filepath):
+        workbook = load_workbook(filepath, read_only=True, data_only=True)
+        try:
+            sheet = workbook.active
+            iterator = sheet.iter_rows(values_only=True)
+
+            first_row = next(iterator, None)
+
+            if not first_row:
+                raise ValueError("Excel file is empty.")
+
+            mapped_headers = {}
+
+            for index, value in enumerate(first_row):
+                header = normalize_header(value)
+                field = aliases.get(header)
+
+                if field:
+                    if field in mapped_headers:
+                        raise ValueError(
+                            f"Duplicate Excel column: {header}"
+                        )
+                    mapped_headers[field] = index
+
+            required_headers = [
+                "sku",
+                "product_name",
+                "category",
+                "purchase_price",
+                "selling_price",
+                "current_stock"
+            ]
+
+            missing = [
+                field for field in required_headers
+                if field not in mapped_headers
+            ]
+
+            if missing:
+                raise ValueError(
+                    "Missing required columns: " + ", ".join(missing)
+                )
+
+            raw_rows = []
+
+            for excel_number, values in enumerate(iterator, start=2):
+                values = list(values)
+
+                if not any(v is not None for v in values):
+                    continue
+
+                raw_rows.append((excel_number, values))
+
+            sku_counts = {}
+
+            for _, values in raw_rows:
+                sku_index = mapped_headers["sku"]
+                sku = clean_text(
+                    values[sku_index] if sku_index < len(values) else ""
+                ).casefold()
+
+                if sku:
+                    sku_counts[sku] = sku_counts.get(sku, 0) + 1
+
+            with get_connection() as conn:
+                category_rows = conn.execute(
+                    "SELECT id, name FROM categories"
+                ).fetchall()
+
+                existing_skus = {
+                    clean_text(row[0]).casefold()
+                    for row in conn.execute(
+                        """
+                        SELECT item_code
+                        FROM products
+                        WHERE item_code IS NOT NULL
+                          AND TRIM(item_code) <> ''
+                        """
+                    ).fetchall()
+                }
+
+            category_map = {
+                clean_text(name).casefold(): category_id
+                for category_id, name in category_rows
+            }
+
+            preview_rows = []
+            valid_records = []
+
+            for excel_number, values in raw_rows:
+
+                def get_value(field):
+                    index = mapped_headers.get(field)
+                    if index is None or index >= len(values):
+                        return None
+                    return values[index]
+
+                errors = []
+
+                try:
+                    sku = clean_text(get_value("sku"))
+                    name = clean_text(get_value("product_name"))
+                    category_name = clean_text(get_value("category"))
+
+                    if not sku:
+                        errors.append("SKU is required")
+                    elif sku.casefold() in existing_skus:
+                        errors.append("SKU already exists in database")
+                    elif sku_counts.get(sku.casefold(), 0) > 1:
+                        errors.append("Duplicate SKU inside Excel file")
+
+                    if not name:
+                        errors.append("Product name is required")
+
+                    category_id = category_map.get(
+                        category_name.casefold()
+                    )
+
+                    if not category_id:
+                        errors.append(
+                            f"Category '{category_name}' does not exist"
+                        )
+
+                    purchase = parse_number(
+                        get_value("purchase_price"),
+                        "Purchase Price",
+                        required=True
+                    )
+
+                    selling = parse_number(
+                        get_value("selling_price"),
+                        "Selling Price",
+                        required=True
+                    )
+
+                    stock = parse_number(
+                        get_value("current_stock"),
+                        "Stock",
+                        required=True
+                    )
+
+                    # Business pricing rule: wholesale = selling price; MRP = 2x selling price.
+                    mrp = selling * Decimal("2")
+                    wholesale = selling
+
+                    min_order = parse_number(
+                        get_value("min_order_quantity"),
+                        "Minimum Order",
+                        default=Decimal("1")
+                    )
+
+                    if min_order <= 0:
+                        errors.append("Minimum Order must be greater than zero")
+
+                    if purchase is not None and selling is not None:
+                        if selling < purchase:
+                            errors.append(
+                                "Selling Price is below Purchase Price"
+                            )
+
+                    status = clean_text(get_value("status")) or "published"
+                    status = status.lower()
+
+                    if status not in ("published", "draft", "archived"):
+                        errors.append("Status must be published, draft or archived")
+
+                    record = {
+                        "item_code": sku,
+                        "product_name": name,
+                        "category_id": category_id,
+                        "purchase_price": purchase,
+                        "selling_price": selling,
+                        "current_stock": stock,
+                        "short_description": clean_text(
+                            get_value("short_description")
+                        ) or None,
+                        "full_description": clean_text(
+                            get_value("full_description")
+                        ) or None,
+                        "size_dimensions": clean_text(
+                            get_value("size_dimensions")
+                        ) or None,
+                        "mrp": mrp,
+                        "wholesale_price": wholesale,
+                        "price_tiers": clean_text(
+                            get_value("price_tiers")
+                        ) or None,
+                        "min_order_quantity": min_order,
+                        "thumbnail_image": clean_text(
+                            get_value("thumbnail_image")
+                        ) or None,
+                        "gallery_images": clean_text(
+                            get_value("gallery_images")
+                        ) or None,
+                        "status": status,
+                        "in_stock": parse_bool(
+                            get_value("in_stock"),
+                            stock > 0
+                        ),
+                        "featured": parse_bool(
+                            get_value("featured"), False
+                        ),
+                        "is_new": parse_bool(
+                            get_value("is_new"), False
+                        ),
+                        "is_active": parse_bool(
+                            get_value("is_active"), True
+                        )
+                    }
+
+                    if not errors:
+                        valid_records.append(record)
+
+                except (ValueError, TypeError, InvalidOperation) as exc:
+                    errors.append(str(exc))
+                    record = {}
+
+                preview_rows.append({
+                    "excel_row": excel_number,
+                    "sku": clean_text(get_value("sku")),
+                    "name": clean_text(get_value("product_name")),
+                    "category": clean_text(get_value("category")),
+                    "status": "Valid" if not errors else "Invalid",
+                    "errors": errors
+                })
+
+            return preview_rows, valid_records
+
+        finally:
+            workbook.close()
+
+    if request.method == "GET":
+        return render_template(
+            "import_products.html",
+            preview=False
+        )
+
+    action = request.form.get("action", "preview")
+
+    if action == "preview":
+
+        uploaded_file = request.files.get("excel_file")
+
+        if not uploaded_file or not uploaded_file.filename:
+            return "Please select an Excel file.", 400
+
+        if not uploaded_file.filename.lower().endswith(".xlsx"):
+            return "Only .xlsx files are allowed.", 400
+
+        token = uuid.uuid4().hex
+        filepath = os.path.join(import_dir, token + ".xlsx")
+
+        try:
+            uploaded_file.save(filepath)
+
+            if os.path.getsize(filepath) > 10 * 1024 * 1024:
+                os.remove(filepath)
+                return "Maximum Excel file size is 10 MB.", 400
+
+            preview_rows, valid_records = read_and_validate(filepath)
+
+            session["product_import_token"] = token
+
+            return render_template(
+                "import_products.html",
+                preview=True,
+                preview_rows=preview_rows,
+                valid_count=len(valid_records),
+                invalid_count=len(preview_rows) - len(valid_records),
+                filename=secure_filename(uploaded_file.filename)
+            )
+
+        except Exception as exc:
+            if os.path.exists(filepath):
+                os.remove(filepath)
+            return f"Excel validation failed: {str(exc)}", 400
+
+    if action == "confirm":
+
+        token = request.form.get("token", "")
+        saved_token = session.get("product_import_token")
+
+        if not token or token != saved_token:
+            return "Import session expired. Please upload the file again.", 400
+
+        filepath = os.path.join(import_dir, token + ".xlsx")
+
+        if not os.path.isfile(filepath):
+            session.pop("product_import_token", None)
+            return "Import file not found. Please upload again.", 400
+
+        try:
+            preview_rows, valid_records = read_and_validate(filepath)
+
+            if not valid_records:
+                return "There are no valid products to import.", 400
+
+            imported_count = 0
+            skipped_count = 0
+
+            with get_connection() as conn:
+
+                for record in valid_records:
+
+                    # Recheck SKU immediately before insertion.
+                    exists = conn.execute(
+                        """
+                        SELECT id
+                        FROM products
+                        WHERE LOWER(TRIM(item_code)) = LOWER(TRIM(%s))
+                        LIMIT 1
+                        """,
+                        (record["item_code"],)
+                    ).fetchone()
+
+                    if exists:
+                         skipped_count += 1
+                         continue
+
+                    result = conn.execute(
+                        """
+                        INSERT INTO products (
+                            product_name,
+                            item_code,
+                            category_id,
+                            purchase_price,
+                            selling_price,
+                            current_stock,
+                            short_description,
+                            full_description,
+                            size_dimensions,
+                            mrp,
+                            wholesale_price,
+                            price_tiers,
+                            min_order_quantity,
+                            thumbnail_image,
+                            gallery_images,
+                            status,
+                            in_stock,
+                            featured,
+                            is_new,
+                            is_active
+                        )
+                        VALUES (
+                            %s, %s, %s, %s, %s,
+                            %s, %s, %s, %s, %s,
+                            %s, %s, %s, %s, %s,
+                            %s, %s, %s, %s, %s
+                        )
+                        RETURNING id
+                        """,
+                        (
+                            record["product_name"],
+                            record["item_code"],
+                            record["category_id"],
+                            record["purchase_price"],
+                            record["selling_price"],
+                            record["current_stock"],
+                            record["short_description"],
+                            record["full_description"],
+                            record["size_dimensions"],
+                            record["mrp"],
+                            record["wholesale_price"],
+                            record["price_tiers"],
+                            record["min_order_quantity"],
+                            record["thumbnail_image"],
+                            record["gallery_images"],
+                            record["status"],
+                            record["in_stock"],
+                            record["featured"],
+                            record["is_new"],
+                            record["is_active"]
+                        )
+                    )
+
+                    product_id = result.fetchone()[0]
+
+                    save_audit_log(
+                        conn,
+                        "product",
+                        product_id,
+                        "IMPORT",
+                        old_data=None,
+                        new_data={
+                            "item_code": record["item_code"],
+                            "product_name": record["product_name"]
+                        },
+                        reason="Excel product import"
+                    )
+
+                    imported_count += 1
+
+            os.remove(filepath)
+            session.pop("product_import_token", None)
+
+            return render_template(
+                "import_products.html",
+                preview=False,
+                imported_count=imported_count,
+                skipped_count=skipped_count,
+                import_complete=True
+            )
+
+        except Exception as exc:
+            return f"Import failed. No partial changes were committed: {str(exc)}", 400
+
+    return "Invalid import action.", 400
+@app.route("/products/export")
+@login_required
+def export_products():
+
+    with psycopg.connect(
+        host=os.getenv("DB_HOST"),
+        port=os.getenv("DB_PORT"),
+        dbname=os.getenv("DB_NAME"),
+        user=os.getenv("DB_USER"),
+        password=os.getenv("DB_PASSWORD")
+    ) as conn:
+
+        rows = conn.execute("""
+            SELECT
+                p.id,
+                p.item_code,
+                p.product_name,
+                c.name,
+                p.purchase_price,
+                p.selling_price,
+                p.current_stock,
+                p.short_description,
+                p.full_description,
+                p.size_dimensions,
+                p.mrp,
+                p.wholesale_price,
+                p.price_tiers,
+                p.min_order_quantity,
+                p.thumbnail_image,
+                p.gallery_images,
+                p.status,
+                p.in_stock,
+                p.featured,
+                p.is_new,
+                p.is_active
+            FROM products p
+            LEFT JOIN categories c ON c.id = p.category_id
+            ORDER BY p.id
+        """).fetchall()
+
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "Products"
+
+    headers = [
+        "ID", "SKU", "Product Name", "Category",
+        "Purchase Price", "Selling Price", "Stock",
+        "Short Description", "Full Description", "Size",
+        "MRP", "Wholesale Price", "Price Tiers",
+        "Minimum Order", "Thumbnail", "Gallery",
+        "Status", "In Stock", "Featured", "New", "Active"
+    ]
+
+    sheet.append(headers)
+
+    for row in rows:
+        sheet.append(list(row))
+
+    output = io.BytesIO()
+    workbook.save(output)
+    output.seek(0)
+
+    return send_file(
+        output,
+        as_attachment=True,
+        download_name="Raj_Sons_Products.xlsx",
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+
+
+@app.route("/products/edit/<int:product_id>", methods=["GET", "POST"])
+@login_required
+def edit_product(product_id):
+
+    with psycopg.connect(
+        host=os.getenv("DB_HOST"),
+        port=os.getenv("DB_PORT"),
+        dbname=os.getenv("DB_NAME"),
+        user=os.getenv("DB_USER"),
+        password=os.getenv("DB_PASSWORD")
+    ) as conn:
+
+        if request.method == "POST":
+
+            old = conn.execute("""
+                SELECT
+                    id, product_name, item_code, category_id,
+                    purchase_price, selling_price, current_stock,
+                    short_description, full_description,
+                    size_dimensions, mrp, wholesale_price,
+                    price_tiers, min_order_quantity,
+                    thumbnail_image, gallery_images, status,
+                    in_stock, featured, is_new, is_active
+                FROM products
+                WHERE id = %s
+            """, (product_id,)).fetchone()
+
+            if not old:
+                return "Product not found", 404
+
+            try:
+                name = request.form.get("product_name", "").strip()
+                item_code = request.form.get("item_code", "").strip()
+                category_id = int(request.form.get("category_id"))
+
+                purchase = Decimal(request.form.get("purchase_price", "0"))
+                selling = Decimal(request.form.get("selling_price", "0"))
+                stock = Decimal(request.form.get("current_stock", str(old[6])))
+                # Business pricing rule: wholesale = selling price; MRP = 2x selling price.
+                mrp = selling * Decimal("2")
+                wholesale = selling
+                min_order = Decimal(
+                    request.form.get("min_order_quantity") or "1"
+                )
+
+                if not name:
+                    return "Product name is required", 400
+
+                if min(purchase, selling, stock, mrp, wholesale) < 0:
+                    return "Prices and stock cannot be negative", 400
+
+                if min_order <= 0:
+                    return "Minimum order quantity must be greater than zero", 400
+
+                if mrp < wholesale:
+                    return "MRP cannot be less than wholesale price", 400
+
+                category = conn.execute("""
+                    SELECT id FROM categories WHERE id = %s
+                """, (category_id,)).fetchone()
+
+                if not category:
+                    return "Please select a valid category", 400
+
+                if item_code:
+                    duplicate = conn.execute("""
+                        SELECT id FROM products
+                        WHERE item_code = %s AND id <> %s
+                    """, (item_code, product_id)).fetchone()
+
+                    if duplicate:
+                        return "This Item Code already exists", 409
+
+                status = request.form.get(
+                    "status", "published"
+                ).strip().lower()
+
+                if status not in ("published", "draft", "archived"):
+                    return "Invalid product status", 400
+
+                short_description = request.form.get(
+                    "short_description", ""
+                ).strip()
+
+                full_description = request.form.get(
+                    "full_description", ""
+                ).strip()
+
+                size_dimensions = request.form.get(
+                    "size_dimensions", ""
+                ).strip()
+
+                price_tiers = request.form.get("price_tiers", "").strip()
+                thumbnail = request.form.get("thumbnail_image", "").strip()
+                gallery = request.form.get("gallery_images", "").strip()
+
+                in_stock = "in_stock" in request.form
+                featured = "featured" in request.form
+                is_new = "is_new" in request.form
+                is_active = "is_active" in request.form
+
+                old_data = {
+                    "product_name": old[1],
+                    "item_code": old[2],
+                    "category_id": old[3],
+                    "purchase_price": str(old[4]),
+                    "selling_price": str(old[5]),
+                    "current_stock": str(old[6]),
+                    "status": old[16]
+                }
+
+                conn.execute("""
+                    UPDATE products
+                    SET
+                        product_name = %s,
+                        item_code = %s,
+                        category_id = %s,
+                        purchase_price = %s,
+                        selling_price = %s,
+                        current_stock = %s,
+                        short_description = %s,
+                        full_description = %s,
+                        size_dimensions = %s,
+                        mrp = %s,
+                        wholesale_price = %s,
+                        price_tiers = %s,
+                        min_order_quantity = %s,
+                        thumbnail_image = %s,
+                        gallery_images = %s,
+                        status = %s,
+                        in_stock = %s,
+                        featured = %s,
+                        is_new = %s,
+                        is_active = %s
+                    WHERE id = %s
+                """, (
+                    name,
+                    item_code or None,
+                    category_id,
+                    purchase,
+                    selling,
+                    stock,
+                    short_description or None,
+                    full_description or None,
+                    size_dimensions or None,
+                    mrp,
+                    wholesale,
+                    price_tiers or None,
+                    min_order,
+                    thumbnail or None,
+                    gallery or None,
+                    status,
+                    in_stock,
+                    featured,
+                    is_new,
+                    is_active,
+                    product_id
+                ))
+
+                save_audit_log(
+                    conn,
+                    "product",
+                    product_id,
+                    "UPDATE",
+                    old_data=old_data,
+                    new_data={
+                        "product_name": name,
+                        "item_code": item_code,
+                        "category_id": category_id,
+                        "purchase_price": str(purchase),
+                        "selling_price": str(selling),
+                        "current_stock": str(stock),
+                        "status": status
+                    },
+                    reason="Product details updated"
+                )
+
+                return redirect(url_for("products"))
+
+            except (ValueError, TypeError, InvalidOperation):
+                return "Please enter valid product details", 400
+
+        product = conn.execute("""
+            SELECT
+                id, product_name, item_code, category_id,
+                purchase_price, selling_price, current_stock,
+                short_description, full_description,
+                size_dimensions, mrp, wholesale_price,
+                price_tiers, min_order_quantity,
+                thumbnail_image, gallery_images, status,
+                in_stock, featured, is_new, is_active
+            FROM products
+            WHERE id = %s
+        """, (product_id,)).fetchone()
+
+        if not product:
+            return "Product not found", 404
+
+        categories = conn.execute("""
+            SELECT id, name FROM categories ORDER BY name
+        """).fetchall()
+
+    return render_template(
+        "edit_product.html",
+        product=product,
+        categories=categories
+    )
+@app.route("/products/archive/<int:product_id>", methods=["POST"])
+@login_required
+def archive_product(product_id):
+
+    with psycopg.connect(
+        host=os.getenv("DB_HOST"),
+        port=os.getenv("DB_PORT"),
+        dbname=os.getenv("DB_NAME"),
+        user=os.getenv("DB_USER"),
+        password=os.getenv("DB_PASSWORD")
+    ) as conn:
+
+        product = conn.execute("""
+            SELECT id, product_name, item_code, status, is_active
+            FROM products
+            WHERE id = %s
+        """, (product_id,)).fetchone()
+
+        if not product:
+            return "Product not found", 404
+
+        if product[3] == "archived" and not product[4]:
+            return redirect(url_for("products"))
+
+        conn.execute("""
+            UPDATE products
+            SET status = 'archived',
+                is_active = FALSE
+            WHERE id = %s
+        """, (product_id,))
+
+        save_audit_log(
+            conn,
+            "product",
+            product_id,
+            "ARCHIVE",
+            old_data={
+                "product_name": product[1],
+                "item_code": product[2],
+                "status": product[3],
+                "is_active": product[4]
+            },
+            new_data={
+                "status": "archived",
+                "is_active": False
+            },
+            reason="Product archived"
+        )
+
+    return redirect(url_for("products"))
+@app.route("/products/restore/<int:product_id>", methods=["POST"])
+@login_required
+def restore_product(product_id):
+
+    with psycopg.connect(
+        host=os.getenv("DB_HOST"),
+        port=os.getenv("DB_PORT"),
+        dbname=os.getenv("DB_NAME"),
+        user=os.getenv("DB_USER"),
+        password=os.getenv("DB_PASSWORD")
+    ) as conn:
+
+        product = conn.execute("""
+            SELECT id, product_name, item_code, status, is_active
+            FROM products
+            WHERE id = %s
+        """, (product_id,)).fetchone()
+
+        if not product:
+            return "Product not found", 404
+
+        conn.execute("""
+            UPDATE products
+            SET status = 'published',
+                is_active = TRUE
+            WHERE id = %s
+        """, (product_id,))
+
+        save_audit_log(
+            conn,
+            "product",
+            product_id,
+            "RESTORE",
+            old_data={
+                "status": product[3],
+                "is_active": product[4]
+            },
+            new_data={
+                "status": "published",
+                "is_active": True
+            },
+            reason="Product restored"
+        )
+
+    return redirect(url_for("products"))
 
 @app.route("/inventory-transaction", methods=["GET", "POST"])
 @login_required
@@ -1103,13 +2150,13 @@ def reports():
         sales = conn.execute("""
             SELECT COALESCE(SUM(total_amount), 0)
             FROM invoices
-            WHERE invoice_type = 'SALE'
+            WHERE LOWER(invoice_type) IN ('sale', 'sales')
         """).fetchone()[0]
 
         purchases = conn.execute("""
             SELECT COALESCE(SUM(total_amount), 0)
             FROM invoices
-            WHERE invoice_type = 'PURCHASE'
+            WHERE LOWER(invoice_type) IN ('purchase', 'purchases')
         """).fetchone()[0]
 
         expenses = conn.execute("""
@@ -1141,12 +2188,12 @@ def download_excel_report():
     ) as conn:
         sales = conn.execute("""
             SELECT COALESCE(SUM(total_amount), 0)
-            FROM invoices WHERE invoice_type = 'SALE'
+            FROM invoices WHERE LOWER(invoice_type) IN ('sale', 'sales')
         """).fetchone()[0]
 
         purchases = conn.execute("""
             SELECT COALESCE(SUM(total_amount), 0)
-            FROM invoices WHERE invoice_type = 'PURCHASE'
+            FROM invoices WHERE LOWER(invoice_type) IN ('purchase', 'purchases')
         """).fetchone()[0]
 
         expenses = conn.execute("""
@@ -1192,12 +2239,12 @@ def download_pdf_report():
     ) as conn:
         sales = conn.execute("""
             SELECT COALESCE(SUM(total_amount), 0)
-            FROM invoices WHERE invoice_type = 'SALE'
+            FROM invoices WHERE LOWER(invoice_type) IN ('sale', 'sales')
         """).fetchone()[0]
 
         purchases = conn.execute("""
             SELECT COALESCE(SUM(total_amount), 0)
-            FROM invoices WHERE invoice_type = 'PURCHASE'
+            FROM invoices WHERE LOWER(invoice_type) IN ('purchase', 'purchases')
         """).fetchone()[0]
 
         expenses = conn.execute("""
@@ -1369,6 +2416,7 @@ def edit_invoice(invoice_id):
     return render_template("edit_invoice.html", invoice=invoice)
 
 
+
 @app.route("/login", methods=["GET", "POST"])
 def login():
     if request.method == "POST":
@@ -1378,11 +2426,22 @@ def login():
         admin_username = os.getenv("ADMIN_USERNAME")
         password_hash = os.getenv("ADMIN_PASSWORD_HASH")
 
+        password_valid = False
+
+        
+        if admin_username and password_hash:
+            try:
+                password_valid = check_password_hash(
+                    password_hash, password
+                )
+            except (ValueError, TypeError):
+                password_valid = False
+                print("Password verification: ERROR")
+
         if (
             admin_username
-            and password_hash
             and username == admin_username
-            and check_password_hash(password_hash, password)
+            and password_valid
         ):
             session["admin_logged_in"] = True
             session["admin_username"] = username
@@ -1394,12 +2453,15 @@ def login():
         )
 
     return render_template("login.html")
+
 @app.route("/logout", methods=["POST"])
 @login_required
 def logout():
+    session.pop("logged_in", None)
+    session.pop("username", None)
     session.clear()
     return redirect(url_for("login"))
 
-
 if __name__ == "__main__":
-    app.run(debug=True)
+    debug_mode = os.getenv("FLASK_DEBUG", "false").lower() == "true"
+    app.run(host="127.0.0.1", port=int(os.getenv("PORT", "5000")), debug=debug_mode)
